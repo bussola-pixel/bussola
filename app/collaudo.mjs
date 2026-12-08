@@ -39,7 +39,7 @@ try {
   note('notice', 'Dopo Avvia', after);
   const problems = [];
   if (!after.sicura) problems.push('pagina non sicura');
-  if (!after.mappa && !after.riserva) problems.push('nessuna mappa');
+  if (!after.mappa) problems.push(after.riserva ? 'attiva solo la mappa di riserva' : 'nessuna mappa');
   if (!after.carattere) problems.push('carattere mancante');
   if (after.distanza === '—') problems.push('posizione o destinazione mancante');
   if (!/Guardi/.test(after.pannello)) problems.push('bussola senza segnale');

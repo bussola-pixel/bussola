@@ -136,37 +136,57 @@ $('decl').addEventListener('change', () => { try { localStorage.setItem('bussola
 const map = L.map('map', { zoomControl: true, minZoom: 1, maxZoom: 19 }).setView(target ? [target.lat, target.lng] : [42.5, 12.5], target ? 14 : 5);
 let tileWarned = false;
 const OSM = '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>';
-/* mappa di riserva: i server di OpenStreetMap, gestiti da volontari, si usano solo se l'altra non parte */
-function backupMap() {
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM })
+/* mappa di riserva: i server di OpenStreetMap, gestiti da volontari, si usano solo finché l'altra non risponde */
+let backup = null;
+const mapOk = () => { if (tileWarned) { tileWarned = false; $('status').textContent = ''; } };
+function showBackup() {
+  if (backup) return;
+  backup = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM })
     .on('tileerror', () => { if (tileWarned) return; tileWarned = true; $('status').textContent = 'La mappa non si carica: controlla la connessione.'; })
-    .on('tileload', () => { if (tileWarned) { tileWarned = false; $('status').textContent = ''; } })
+    .on('tileload', mapOk)
     .addTo(map);
 }
-/* mappa principale: OpenFreeMap, gratuita e senza limiti di richieste, con dati OpenStreetMap */
+function hideBackup() { if (backup) { map.removeLayer(backup); backup = null; } mapOk(); }
+/* mappa principale: OpenFreeMap, gratuita e senza limiti di richieste, con dati OpenStreetMap.
+   Se all'apertura manca la rete riprova; se intanto è comparsa la riserva, la sostituisce appena può */
 (function mainMap() {
-  let gl = null, styled = false, loaded = false, swapped = false, fails = 0;
-  const swap = () => {
-    if (swapped) return; swapped = true;
-    setTimeout(() => { try { if (gl) map.removeLayer(gl); } catch(e) {} backupMap(); }, 0);
+  const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+  let gl = null, busy = false, tries = 0, timer = null;
+  const again = () => {
+    tries++;
+    if (tries >= 3) showBackup();
+    clearTimeout(timer); timer = setTimeout(start, tries < 3 ? 2000 * tries : 30000);
   };
-  try {
-    gl = MaplibreGLLeaflet.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty',
-      attributionControl: { customAttribution: '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">&copy; OpenMapTiles</a> ' + OSM } }).addTo(map);
-    const m = gl.getMaplibreMap();
-    m.on('styledata', () => { styled = true; });
-    m.on('load', () => {
-      loaded = true;
-      /* nomi dei luoghi in italiano, quando esistono */
-      try { m.getStyle().layers.forEach(l => {
-        const t = JSON.stringify((l.layout || {})['text-field'] || '');
-        if (t.includes('"name_en"')) m.setLayoutProperty(l.id, 'text-field', JSON.parse(t.replaceAll('"name_en"', '"name:it"')));
-      }); } catch(e) {}
-    });
-    /* una rete lenta non è un guasto: si cambia solo se il servizio risponde con errori o non risponde affatto */
-    m.on('error', e => { if (!styled || (!loaded && e.sourceId && ++fails >= 4)) swap(); });
-  } catch(e) { swap(); return; }
-  setTimeout(() => { if (!styled) swap(); }, 20000);
+  async function start() {
+    if (gl || busy) return;
+    busy = true; clearTimeout(timer);
+    let style;
+    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 15000);
+    try { const r = await fetch(STYLE, { signal: stop.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); style = await r.json(); }
+    catch(e) { again(); return; }
+    finally { clearTimeout(limit); busy = false; }
+    /* nomi dei luoghi in italiano, quando esistono */
+    style.layers.forEach(l => { const t = l.layout && l.layout['text-field']; if (t) l.layout['text-field'] = JSON.parse(JSON.stringify(t).replaceAll('"name_en"', '"name:it"')); });
+    let layer = null;
+    try {
+      layer = MaplibreGLLeaflet.maplibreGL({ style,
+        attributionControl: { customAttribution: '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">&copy; OpenMapTiles</a> ' + OSM } }).addTo(map);
+      gl = layer;
+      let loaded = false, fails = 0;
+      const m = layer.getMaplibreMap();
+      m.on('load', () => { loaded = true; if (gl === layer) hideBackup(); });
+      /* una rete lenta non è un guasto: si cambia solo se arrivano più errori prima di aver mostrato la mappa */
+      m.on('error', e => {
+        if (loaded || gl !== layer || !e.sourceId || ++fails < 4) return;
+        gl = null; setTimeout(() => { try { map.removeLayer(layer); } catch(_) {} again(); }, 0);
+      });
+    } catch(e) {   /* questo dispositivo non sa disegnarla: inutile riprovare */
+      gl = layer || {}; try { if (layer) map.removeLayer(layer); } catch(_) {}
+      showBackup();
+    }
+  }
+  window.addEventListener('online', start);
+  start();
 })();
 if (location.protocol !== 'https:') $('status').textContent = 'Pagina non in https: mappa e sensori potrebbero non funzionare.';
 const tMark = L.marker([0,0], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [18,18] }) });
