@@ -18,6 +18,18 @@ try {
     contatti: [...new Set(performance.getEntriesByType('resource').map(e => new URL(e.name).host))], browser: navigator.userAgent } })()`;
   const before = await run(state);
   note('notice', 'Apertura', before);
+  // diagnosi della mappa principale, su una mappa separata
+  note('notice', 'Diagnosi mappa', await run(`(async () => {
+    const o = { online: navigator.onLine, finestra: [innerWidth, innerHeight, devicePixelRatio], schermo: [screen.width, screen.height], eventi: [] };
+    for (const k of ['webgl', 'webgl2']) { const c = document.createElement('canvas').getContext(k); o[k] = c ? c.getParameter(c.VERSION) : null; }
+    try { const r = await fetch('https://tiles.openfreemap.org/styles/liberty'); o.stile = r.status + ' ' + (await r.text()).length; } catch (e) { o.stile = String(e); }
+    const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.append(d);
+    try {
+      const m = new maplibregl.Map({ container: d, style: 'https://tiles.openfreemap.org/styles/liberty', center: [12.5, 42.5], zoom: 4 });
+      for (const k of ['styledata', 'load', 'idle', 'error', 'webglcontextlost']) m.on(k, e => { if (o.eventi.length < 15) o.eventi.push(Math.round(performance.now()) + ' ' + k + (e.error ? ': ' + e.error.message : '') + (e.sourceId ? ' [' + e.sourceId + ']' : '')); });
+      await new Promise(r => setTimeout(r, 20000)); o.caricata = m.loaded(); m.remove();
+    } catch (e) { o.errore = String(e.stack || e); }
+    d.remove(); return o; })()`));
   // una destinazione di prova, scelta toccando la mappa
   await run(`(() => { const m = document.getElementById('map'), r = m.getBoundingClientRect(), o = { bubbles: true, clientX: r.left + r.width * .6, clientY: r.top + r.height * .4, view: window };
     for (const t of ['mousedown', 'mouseup', 'click']) m.dispatchEvent(new MouseEvent(t, o)); })()`);

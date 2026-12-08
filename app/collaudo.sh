@@ -16,6 +16,10 @@ if [ -z "$PID" ]; then
 fi
 adb forward tcp:9222 localabstract:webview_devtools_remote_$PID
 ( for i in $(seq 1 20); do adb emu geo fix 9.1900 45.4642 >/dev/null; sleep 2; done ) &
+echo "::notice title=Registro della pagina::$(adb logcat -d | grep -E 'Capacitor/Console|chromium' | tail -20 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/
+/%0A/g')"
+echo "::notice title=Barre::$(adb shell wm size | tr -d '') $(adb shell wm density | tr -d '')%0A$(adb shell dumpsys window | grep -E 'type=(statusBars|navigationBars) frame' | head -4 | tr -d '' | sed ':a;N;$!ba;s/
+/%0A/g')"
 node app/collaudo.mjs; ESITO=$?
 adb exec-out screencap -p > schermata.png
 exit $ESITO
