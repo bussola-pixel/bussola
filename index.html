@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b2b2b">
+<title>Bussola</title>
+<meta name="description" content="Una bussola pixel-art che punta verso il luogo che scegli tu sulla mappa.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Bussola">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.1/maplibre-gl.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* VOICE giocoso, pixel. IDEA un oggetto d'inventario a blocchi che punta dove vuoi tu.
+   PICTURE la bussola pixel grande. COLOUR pietra grigia, legno, ago rosso. TYPE VT323.
+   LAYOUT bussola in alto, pannello coordinate, mappa sotto. */
+/* carattere VT323, licenza SIL OFL 1.1: vedi fonts/OFL.txt */
+@font-face{font-family:VT323;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/vt323-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:VT323;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/vt323-latin.woff2) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+:root{--stone:#3a3a3a;--stone2:#555;--hi:#8b8b8b;--lo:#1e1e1e;--ink:#f2f2f2;--dim:#b9b9b9;--red:#e0442e;--gold:#f6c945;--blue:#7fd3ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#2b2b2b;color:var(--ink);font:22px/1.15 VT323,ui-monospace,monospace;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{max-width:720px;margin:0 auto;padding:12px 12px 24px;display:flex;flex-direction:column;gap:12px}
+.panel{background:var(--stone);border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:10px 12px}
+button,input{font:inherit;color:var(--ink)}
+.btn{background:var(--stone2);border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:6px 12px;min-height:44px;cursor:pointer}
+.btn:active,.btn.on{border-color:var(--lo) var(--hi) var(--hi) var(--lo);background:#474747}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:stretch}
+@media(max-width:520px){.top{grid-template-columns:1fr}}
+.dial{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+#cv,#ax{width:min(62vw,260px);height:auto;aspect-ratio:1;image-rendering:pixelated;image-rendering:crisp-edges}
+.f3 .x{color:#ff5a4a}.f3 .y{color:#6fe36f}.f3 .z{color:#5aa2ff}
+.big{font-size:34px;color:var(--gold);text-shadow:3px 3px 0 #000}
+.hint{color:var(--dim);font-size:19px;text-align:center}
+.f3{font-size:21px;line-height:1.2;text-shadow:2px 2px 0 #000;white-space:pre-wrap;overflow-wrap:anywhere}
+.f3 b{font-weight:normal;color:var(--blue)}
+.f3 .r{color:var(--red)}
+.legs{margin-top:8px;padding-top:8px;border-top:2px dashed var(--stone2);color:var(--gold)}
+</style>
+<section class="top">
+  <div class="panel dial">
+    <canvas id="cv" width="32" height="32" aria-label="Bussola che indica il punto scelto"></canvas>
+    <canvas id="ax" width="64" height="64" hidden aria-label="Assi XYZ con la direzione della destinazione"></canvas>
+    <div class="big" id="dist">—</div>
+    <div class="hint" id="status">Tocca «Avvia» e poi scegli un punto sulla mappa.</div>
+  </div>
+  <div class="panel f3" id="f3" aria-live="polite"></div>
+</section>
+
+<style>
+.ctrls{display:flex;flex-wrap:wrap;gap:8px}
+.search{display:flex;gap:8px;flex:1 1 260px}
+.search input{flex:1;min-height:44px;background:#000;border:4px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);padding:4px 8px;font-size:20px}
+#results{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+#results button{text-align:left;font-size:19px}
+[hidden]{display:none!important}
+.phead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.phead h2{margin:0;font-size:24px;font-weight:normal;color:var(--gold);text-shadow:2px 2px 0 #000}
+#saveForm{margin-top:8px}
+#places{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.place{display:flex;gap:6px}
+.place .go{flex:1;text-align:left;overflow-wrap:anywhere}
+.place .go.on{color:var(--gold)}
+.btn:disabled{opacity:.55;cursor:default}
+</style>
+<section class="panel">
+  <div class="ctrls">
+    <button class="btn" id="start">Avvia</button>
+    <button class="btn" id="modeBtn" title="Cambia modalità">Modo: bussola</button>
+    <button class="btn" id="viewBtn" title="Cambia vista">Vista: bussola</button>
+    <button class="btn" id="yBtn" title="Mostra o nascondi l'asse Y">Y: spento</button>
+    <button class="btn" id="meBtn" title="Il prossimo tocco sulla mappa imposta la tua posizione">Sono qui…</button>
+    <form class="search" id="sform"><input id="q" placeholder="Cerca un luogo" autocomplete="off" aria-label="Cerca un luogo"><button class="btn">Cerca</button></form>
+  </div>
+  <div id="results"></div>
+</section>
+
+<section class="panel" aria-label="Luoghi salvati">
+  <div class="phead"><h2>Luoghi salvati</h2><button class="btn" id="saveBtn">Salva destinazione</button></div>
+  <form class="search" id="saveForm" hidden><input id="pname" maxlength="40" placeholder="Nome, es. Casa" autocomplete="off" aria-label="Nome del luogo"><button class="btn">Salva</button></form>
+  <div id="places"></div>
+  <div class="hint" id="pmsg" role="status"></div>
+</section>
+
+<style>
+#map{height:min(52vh,460px);border:4px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo)}
+.leaflet-container{font:16px/1.3 system-ui,sans-serif;background:#222}
+.pin{width:18px;height:18px;background:var(--red);border:3px solid #fff;box-shadow:3px 3px 0 #000}
+.me{width:16px;height:16px;background:var(--blue);border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 3px #000}
+.foot{text-align:center;font-size:19px}
+.foot a,.credit a{color:var(--blue)}
+.foot a{display:inline-block;padding:10px 16px}
+.credit{font-size:17px;color:var(--dim)}
+details{font-size:19px;color:var(--dim)}
+details input{width:5em;background:#000;border:3px solid var(--stone2);padding:2px 6px;font-size:19px}
+</style>
+<section>
+  <div id="map" role="application" aria-label="Mappa: tocca per scegliere la destinazione"></div>
+</section>
+<details class="panel">
+  <summary>Impostazioni e note</summary>
+  <p>Declinazione magnetica (gradi, Est positivo): <input id="decl" type="number" step="0.1" value="4"> — in Italia è circa 3–5°. Serve a passare dal nord magnetico a quello geografico.</p>
+  <p>Quota della destinazione (m, facoltativa): <input id="tAlt" type="number" step="1" placeholder="—"> — serve solo con Y acceso, per inclinare la freccia nella vista assi.</p>
+  <p>Assi come su Minecraft: X cresce verso Est, Z cresce verso Sud, Y è la quota. L'origine (0, 0) è la destinazione: arrivi quando X e Z sono a zero. Y è spento di base; acceso, mostra la tua quota GPS (spesso imprecisa di decine di metri) e, se inserisci quella della destinazione, il dislivello.</p>
+  <p>Il calcolo X/Z usa un'approssimazione piana: precisa entro qualche metro per distanze cittadine, sempre più approssimativa oltre il centinaio di km.</p>
+</details>
+<footer class="foot"><a href="privacy.html">Privacy</a></footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.1/maplibre-gl.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script>
+{
+const R = 6371000, rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+let me = null, alt = null, acc = null, target = null, heading = null;
+let view = 'dial', yOn = false, mode = 'compass', setMe = false, spin = 0, gpsOn = false, lastTxt = 0;
+
+try { const t = JSON.parse(localStorage.getItem('bussola-target')); if (t && isFinite(t.lat)) target = t; } catch(e) {}
+try { const d = localStorage.getItem('bussola-decl'); if (d !== null) $('decl').value = d; } catch(e) {}
+$('decl').addEventListener('change', () => { try { localStorage.setItem('bussola-decl', $('decl').value); } catch(e) {} });
+
+const map = L.map('map', { zoomControl: true, minZoom: 1, maxZoom: 19 }).setView(target ? [target.lat, target.lng] : [42.5, 12.5], target ? 14 : 5);
+let tileWarned = false;
+const OSM = '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>';
+/* mappa di riserva: i server di OpenStreetMap, gestiti da volontari, si usano solo se l'altra non parte */
+function backupMap() {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM })
+    .on('tileerror', () => { if (tileWarned) return; tileWarned = true; $('status').textContent = 'La mappa non si carica: controlla la connessione.'; })
+    .on('tileload', () => { if (tileWarned) { tileWarned = false; $('status').textContent = ''; } })
+    .addTo(map);
+}
+/* mappa principale: OpenFreeMap, gratuita e senza limiti di richieste, con dati OpenStreetMap */
+(function mainMap() {
+  let gl = null, styled = false, loaded = false, swapped = false, fails = 0;
+  const swap = () => {
+    if (swapped) return; swapped = true;
+    setTimeout(() => { try { if (gl) map.removeLayer(gl); } catch(e) {} backupMap(); }, 0);
+  };
+  try {
+    gl = MaplibreGLLeaflet.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty',
+      attributionControl: { customAttribution: '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">&copy; OpenMapTiles</a> ' + OSM } }).addTo(map);
+    const m = gl.getMaplibreMap();
+    m.on('styledata', () => { styled = true; });
+    m.on('load', () => {
+      loaded = true;
+      /* nomi dei luoghi in italiano, quando esistono */
+      try { m.getStyle().layers.forEach(l => {
+        const t = JSON.stringify((l.layout || {})['text-field'] || '');
+        if (t.includes('"name_en"')) m.setLayoutProperty(l.id, 'text-field', JSON.parse(t.replaceAll('"name_en"', '"name:it"')));
+      }); } catch(e) {}
+    });
+    /* una rete lenta non è un guasto: si cambia solo se il servizio risponde con errori o non risponde affatto */
+    m.on('error', e => { if (!styled || (!loaded && e.sourceId && ++fails >= 4)) swap(); });
+  } catch(e) { swap(); return; }
+  setTimeout(() => { if (!styled) swap(); }, 20000);
+})();
+if (location.protocol !== 'https:') $('status').textContent = 'Pagina non in https: mappa e sensori potrebbero non funzionare.';
+const tMark = L.marker([0,0], { icon: L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [18,18] }) });
+const mMark = L.marker([0,0], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16,16] }) });
+let line = L.polyline([], { color: '#f6c945', weight: 3, dashArray: '6 6' }).addTo(map);
+if (target) tMark.setLatLng(target).addTo(map);
+
+let foundName = '';   /* nome proposto quando la destinazione arriva dalla ricerca */
+function setTarget(lat, lng, name) {
+  target = { lat, lng }; foundName = name || '';
+  tMark.setLatLng(target).addTo(map);
+  try { localStorage.setItem('bussola-target', JSON.stringify(target)); } catch(e) {}
+  update(); $('saveForm').hidden = true; $('pmsg').textContent = ''; drawPlaces();
+}
+function setMine(lat, lng, src) {
+  me = { lat, lng };
+  mMark.setLatLng(me).addTo(map);
+  update();
+}
+map.on('click', e => {
+  if (setMe) { setMe = false; $('meBtn').classList.remove('on'); setMine(e.latlng.lat, e.latlng.lng); $('status').textContent = 'Posizione impostata a mano.'; }
+  else setTarget(e.latlng.lat, e.latlng.lng);
+});
+$('meBtn').onclick = () => { setMe = !setMe; $('meBtn').classList.toggle('on', setMe); $('status').textContent = setMe ? 'Tocca la mappa dove ti trovi.' : ''; };
+const ax = $('ax'), ac = ax.getContext('2d');
+try { const v = JSON.parse(localStorage.getItem('bussola-ui') || '{}'); if (v.view) view = v.view; if (v.yOn) yOn = true; if (v.tAlt !== undefined) $('tAlt').value = v.tAlt; } catch(e) {}
+const saveUi = () => { try { localStorage.setItem('bussola-ui', JSON.stringify({ view, yOn, tAlt: $('tAlt').value })); } catch(e) {} };
+function syncUi() {
+  cv.hidden = view !== 'dial'; ax.hidden = view !== 'axes';
+  $('viewBtn').textContent = 'Vista: ' + (view === 'dial' ? 'bussola' : 'assi RGB');
+  $('yBtn').textContent = 'Y: ' + (yOn ? 'acceso' : 'spento'); $('yBtn').classList.toggle('on', yOn);
+}
+syncUi();
+$('viewBtn').onclick = () => { view = view === 'dial' ? 'axes' : 'dial'; syncUi(); saveUi(); };
+$('yBtn').onclick = () => { yOn = !yOn; syncUi(); saveUi(); };
+$('tAlt').addEventListener('change', saveUi);
+$('modeBtn').onclick = () => { mode = mode === 'compass' ? 'map' : 'compass'; $('modeBtn').textContent = 'Modo: ' + (mode === 'compass' ? 'bussola' : 'nord in alto'); update(); };
+
+/* luoghi salvati: restano solo in questo browser */
+let places = [];
+try { const a = JSON.parse(localStorage.getItem('bussola-places')); if (Array.isArray(a)) places = a.filter(p => p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lng)); } catch(e) {}
+function storePlaces(next) {
+  try { localStorage.setItem('bussola-places', JSON.stringify(next)); }
+  catch(e) { $('pmsg').textContent = 'Questo browser non permette di salvare (forse sei in navigazione privata).'; return false; }
+  places = next; return true;
+}
+function drawPlaces() {
+  const box = $('places'); box.textContent = '';
+  $('saveBtn').disabled = !target;
+  if (!places.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = target ? 'Nessun luogo salvato.' : 'Scegli una destinazione sulla mappa, poi salvala qui.'; box.appendChild(h); }
+  places.forEach(p => {
+    const row = document.createElement('div'), go = document.createElement('button'), del = document.createElement('button');
+    row.className = 'place'; go.className = 'btn go'; del.className = 'btn';
+    const on = !!target && target.lat === p.lat && target.lng === p.lng;
+    go.textContent = p.name; go.classList.toggle('on', on); go.setAttribute('aria-pressed', on);
+    go.onclick = () => { setTarget(p.lat, p.lng, p.name); map.setView([p.lat, p.lng], 16); };
+    del.textContent = 'X'; del.setAttribute('aria-label', 'Elimina ' + p.name);
+    /* due tocchi per eliminare, così non succede per sbaglio */
+    del.onclick = () => {
+      if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Elimina?'; setTimeout(() => { delete del.dataset.sure; del.textContent = 'X'; }, 3000); return; }
+      if (storePlaces(places.filter(o => o !== p))) drawPlaces();
+    };
+    row.append(go, del); box.appendChild(row);
+  });
+}
+drawPlaces();
+$('saveBtn').onclick = () => { const f = $('saveForm'); f.hidden = !f.hidden; if (!f.hidden) { $('pname').value = foundName.slice(0, 40); $('pname').focus(); } };
+$('saveForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const name = $('pname').value.trim();
+  if (!target) return;
+  if (!name) { $('pmsg').textContent = 'Scrivi un nome per il luogo.'; return; }
+  if (storePlaces([...places, { name, lat: target.lat, lng: target.lng }])) { $('saveForm').hidden = true; $('pmsg').textContent = '«' + name + '» salvato.'; drawPlaces(); }
+});
+
+/* ricerca con Nominatim (OSM): solo quando premi Cerca, al massimo una al secondo, senza ripetere le stesse
+   regole d'uso: https://operations.osmfoundation.org/policies/nominatim/ */
+const found = new Map();
+let lastSearch = 0, searching = false;
+async function searchPlaces(q) {
+  const key = q.toLowerCase();
+  if (found.has(key)) return found.get(key);
+  const wait = lastSearch + 1100 - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  lastSearch = Date.now();
+  const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&q=' + encodeURIComponent(q), { headers: { 'Accept-Language': 'it' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const js = await r.json(); found.set(key, js); return js;
+}
+$('sform').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const q = $('q').value.trim(); if (!q || searching) return;
+  const box = $('results'); box.textContent = 'Cerco…'; searching = true;
+  try {
+    const js = await searchPlaces(q);
+    box.textContent = '';
+    if (!js.length) { box.textContent = 'Nessun risultato.'; return; }
+    js.forEach(p => {
+      const b = document.createElement('button'); b.className = 'btn'; b.textContent = p.display_name;
+      b.onclick = () => { setTarget(+p.lat, +p.lon, p.display_name.split(',')[0]); map.setView([+p.lat, +p.lon], 16); box.textContent = ''; };
+      box.appendChild(b);
+    });
+    const c = document.createElement('div'); c.className = 'credit'; c.innerHTML = 'Risultati: ' + OSM; box.appendChild(c);
+  } catch(e) { box.textContent = 'Ricerca non riuscita: controlla la connessione o riprova tra poco.'; }
+  finally { searching = false; }
+});
+
+/* sensori */
+$('start').onclick = async () => {
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try { oriDenied = (await DeviceOrientationEvent.requestPermission()) !== 'granted'; } catch(e) { oriDenied = false; }
+  }
+  if (oriStart === null) oriStart = performance.now();
+  window.addEventListener('deviceorientationabsolute', onOri, true);
+  window.addEventListener('deviceorientation', onOri, true);
+  $('start').textContent = 'Avviato'; $('start').disabled = true;
+  say('Cerco la tua posizione…');
+  startGps();
+};
+
+/* GPS: distingue i motivi d'errore e riprova da solo quando ha senso */
+let watchId = null, retryId = null;
+const say = t => { if (!setMe) $('status').textContent = t; };
+function onFix(p) {
+  const first = !me, firstGps = !gpsOn;
+  gpsOn = true; alt = p.coords.altitude; acc = p.coords.accuracy;
+  setMine(p.coords.latitude, p.coords.longitude);
+  if (first && !target) map.setView([me.lat, me.lng], 16);
+  if (firstGps) say(target ? 'Tieni il telefono in piano.' : 'Posizione trovata: ora tocca la mappa per scegliere la destinazione.');
+}
+function startGps() {
+  clearTimeout(retryId);
+  if (!('geolocation' in navigator)) { say('Questo browser non offre il GPS: usa «Sono qui…».'); return; }
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+function onGpsError(err) {
+  if (err.code === 1) {
+    say(window.isSecureContext
+      ? 'Posizione non autorizzata (codice 1). Controlla i permessi del browser nelle impostazioni del telefono, poi tocca «Riprova GPS».'
+      : 'Il GPS funziona solo da un indirizzo https (codice 1).');
+    $('start').textContent = 'Riprova GPS'; $('start').disabled = false;
+    return;
+  }
+  if (me && !gpsOn) return;            /* posizione impostata a mano: non insistere */
+  if (!me) {
+    say((err.code === 3 ? 'Il GPS ci sta mettendo molto (codice 3)' : 'Il telefono non trova la posizione (codice 2)') + ': riprovo da solo. Intanto puoi usare «Sono qui…».');
+    /* ripiego: una posizione approssimativa (Wi-Fi, rete) arriva più facilmente */
+    navigator.geolocation.getCurrentPosition(p => { if (!me) onFix(p); }, () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 });
+  }
+  clearTimeout(retryId); retryId = setTimeout(() => { if (!me || gpsOn) startGps(); }, 5000);
+}
+/* bussola: ogni browser la racconta a modo suo.
+   iPhone: webkitCompassHeading. Android: deviceorientationabsolute (Chrome, Samsung, Edge, Firefox recente)
+   oppure deviceorientation con absolute = true. Un deviceorientation relativo non sa dov'è il nord: si scarta. */
+let oriStart = null, oriDenied = false, absSeen = false, relSeen = false, compassAcc = null;
+let sx = 0, sy = 0, lastOri = null, smooth = null, lastFrame = null;
+const wrap = d => ((d + 540) % 360 + 360) % 360 - 180;   /* differenza tra angoli, da -180 a 180 */
+const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+
+/* direzione in cui guardi, da alpha/beta/gamma: col telefono in piano conta il bordo alto dello schermo,
+   col telefono in verticale conta il retro; in mezzo si passa dall'uno all'altro gradualmente */
+function headingFromAngles(alpha, beta, gamma, scr) {
+  const A = rad(alpha), B = rad(beta), G = rad(gamma), S = rad(scr);
+  const ca = Math.cos(A), sa = Math.sin(A), cb = Math.cos(B), sb = Math.sin(B), cg = Math.cos(G), sg = Math.sin(G);
+  const X = [ca*cg - sa*sb*sg, sa*cg + ca*sb*sg, -cb*sg], Y = [-sa*cb, ca*cb, sb];   /* assi del telefono: est, nord, alto */
+  const up = [0,1,2].map(i => Y[i]*Math.cos(S) + X[i]*Math.sin(S));
+  const back = [-(ca*sg + sa*sb*cg), -(sa*sg - ca*sb*cg)];
+  const t = Math.min(1, Math.max(0, (up[2] - 0.7) / 0.25)), w = t*t*(3 - 2*t);
+  const lu = Math.hypot(up[0], up[1]) || 1, lb = Math.hypot(back[0], back[1]) || 1;
+  const e = (1-w)*up[0]/lu + w*back[0]/lb, n = (1-w)*up[1]/lu + w*back[1]/lb;
+  return Math.hypot(e, n) < 0.05 ? null : (deg(Math.atan2(e, n)) + 360) % 360;
+}
+function onOri(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
+    h = (e.webkitCompassHeading + screenAngle() + 360) % 360;
+    compassAcc = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : null;
+  } else if (typeof e.alpha === 'number') {
+    const isAbs = e.type === 'deviceorientationabsolute';
+    if (isAbs) absSeen = true;
+    else if (absSeen) return;                      /* c'è già il segnale migliore: non mescolare i due */
+    if (!isAbs && !e.absolute) { relSeen = true; return; }
+    h = headingFromAngles(e.alpha, e.beta || 0, e.gamma || 0, screenAngle());
+  }
+  if (h === null || !isFinite(h)) return;
+  /* primo filtro: media circolare breve, basata sul tempo e non sul numero di letture */
+  const now = performance.now(), dt = lastOri === null ? Infinity : (now - lastOri)/1000;
+  const k = dt > 1 ? 1 : 1 - Math.exp(-dt/0.15);
+  lastOri = now;
+  sx += (Math.cos(rad(h)) - sx)*k; sy += (Math.sin(rad(h)) - sy)*k;
+  if (dt > 1) smooth = null;                       /* dopo una pausa riparte subito dal valore giusto */
+}
+/* secondo filtro, a ogni fotogramma: calmo se il telefono è fermo, rapido se ti giri davvero */
+function stepHeading() {
+  const now = performance.now(), dt = lastFrame === null ? 0 : Math.min(0.1, (now - lastFrame)/1000);
+  lastFrame = now;
+  if (lastOri === null) return;
+  const goal = (deg(Math.atan2(sy, sx)) + 360) % 360;
+  if (smooth === null) { smooth = heading = goal; return; }
+  const d = wrap(goal - smooth), f = Math.min(1, Math.max(0, (Math.abs(d) - 3) / 17));
+  smooth = (smooth + d*(1 - Math.exp(-dt/(0.7 - 0.6*f))) + 360) % 360;
+  if (Math.abs(wrap(smooth - heading)) > 1.5) heading = smooth;   /* sotto 1,5° l'ago resta fermo */
+}
+function compassNote() {
+  if (oriStart === null) return 'Tocca «Avvia» per accendere la bussola. Per ora: nord in alto.';
+  if (oriDenied) return 'Sensori di movimento non autorizzati: chiudi la scheda, riaprila e consenti. Per ora: nord in alto.';
+  if (performance.now() - oriStart < 3000) return 'Accendo la bussola…';
+  if (relSeen) return 'Questo browser non indica il nord: prova con Chrome. Per ora: nord in alto.';
+  return "Nessun segnale dalla bussola: il dispositivo non ce l'ha o il browser la blocca. Per ora: nord in alto.";
+}
+
+/* geometria */
+function bearing(a, b) {
+  const y = Math.sin(rad(b.lng-a.lng))*Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat))*Math.sin(rad(b.lat)) - Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lng-a.lng));
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+function dist(a, b) {
+  const h = Math.sin(rad(b.lat-a.lat)/2)**2 + Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lng-a.lng)/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function xz(a, b) { /* posizione di a nel sistema con origine in b: X verso Est, Z verso Sud */
+  const m = rad((a.lat+b.lat)/2);
+  return { x: R*rad(a.lng-b.lng)*Math.cos(m), z: -R*rad(a.lat-b.lat) };
+}
+const fmtD = m => m < 1000 ? Math.round(m) + ' m' : (m/1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+const cards = ['nord','nord-est','est','sud-est','sud','sud-ovest','ovest','nord-ovest'];
+const card = a => cards[Math.round(a/45) % 8];
+function facing(h) {
+  const i = Math.round(h/90) % 4;
+  return ['nord (verso Z negativo)','est (verso X positivo)','sud (verso Z positivo)','ovest (verso X negativo)'][i];
+}
+
+/* disegno pixel: linea di Bresenham, così l'ago è a scalini come un oggetto a blocchi */
+function px(x, y, c) { cx.fillStyle = c; cx.fillRect(x, y, 1, 1); }
+function bres(x0, y0, x1, y1, f) {
+  let dx = Math.abs(x1-x0), dy = -Math.abs(y1-y0), sx = x0<x1?1:-1, sy = y0<y1?1:-1, e = dx+dy, n = 0;
+  for (;;) { f(x0, y0, n++); if (x0===x1 && y0===y1) break; const e2 = 2*e; if (e2>=dy){e+=dy;x0+=sx;} if (e2<=dx){e+=dx;y0+=sy;} }
+}
+function drawDial(ang, north) {
+  cx.clearRect(0,0,32,32);
+  for (let y=0;y<32;y++) for (let x=0;x<32;x++) {
+    const d = Math.hypot(x-15.5, y-15.5);
+    if (d < 15.5) px(x, y, d > 13.6 ? (d > 14.6 ? '#1b1b1b' : (x+y < 31 ? '#9a9a9a' : '#4a4a4a')) : (d > 12.4 ? '#6b4a2b' : ((x+y)%2 ? '#d9cfb0' : '#cfc4a3')));
+  }
+  if (north !== null) { const a = rad(north); const nx = Math.round(15.5 + Math.sin(a)*13.1 - .5), ny = Math.round(15.5 - Math.cos(a)*13.1 - .5); px(nx, ny, '#7fd3ff'); px(nx+1, ny, '#7fd3ff'); px(nx, ny+1, '#7fd3ff'); px(nx+1, ny+1, '#7fd3ff'); }
+  const a = rad(ang), L1 = 10, c = 15;
+  const tx = Math.round(c + Math.sin(a)*L1), ty = Math.round(c - Math.cos(a)*L1);
+  const bx = Math.round(c - Math.sin(a)*6), by = Math.round(c + Math.cos(a)*6);
+  bres(c, c, bx, by, (x,y) => { px(x,y,'#5b5b5b'); px(x+1,y,'#7a7a7a'); });
+  bres(c, c, tx, ty, (x,y,n) => { px(x,y,'#e0442e'); px(x+1,y, n>6 ? '#e0442e' : '#a92a1a'); });
+  px(c,c,'#2b2b2b'); px(c+1,c,'#2b2b2b'); px(c,c+1,'#2b2b2b'); px(c+1,c+1,'#2b2b2b');
+}
+
+function apx(x, y, c) { ac.fillStyle = c; ac.fillRect(x, y, 2, 2); }
+function drawAxes(h, v) {
+  /* proiezione: in alto sullo schermo = dove guardi; vista inclinata di 55° dall'alto */
+  ac.clearRect(0, 0, 64, 64);
+  ac.fillStyle = '#1e1e1e'; ac.fillRect(0, 0, 64, 64);
+  const t = rad(yOn ? 50 : 90), hr = rad(h);
+  const proj = (X, Y, Z) => {
+    const a = X*Math.cos(hr) + Z*Math.sin(hr);          /* destra */
+    const b = X*Math.sin(hr) - Z*Math.cos(hr);          /* avanti */
+    return [Math.round(31 + a*22), Math.round(31 - (b*Math.sin(t) + Y*Math.cos(t))*22)];
+  };
+  const o = proj(0,0,0);
+  const axis = (X, Y, Z, c, cn) => { const e = proj(X,Y,Z), n = proj(-X,-Y,-Z);
+    bres(o[0], o[1], n[0], n[1], (x,y,i) => { if (i%3 < 1) apx(x, y, cn); });
+    bres(o[0], o[1], e[0], e[1], (x,y) => apx(x, y, c)); };
+  axis(0,0,1,'#3b7bff','#1d3a80');      /* Z blu, verso Sud */
+  axis(1,0,0,'#ff3b30','#7a1d18');      /* X rosso, verso Est */
+  if (yOn) axis(0,1,0,'#34d058','#185f28');  /* Y verde, in alto */
+  if (v) {
+    const e = proj(v[0]*1.05, v[1]*1.05, v[2]*1.05);
+    bres(o[0], o[1], e[0], e[1], (x,y) => apx(x, y, '#f6c945'));
+    apx(e[0]-1, e[1]-1, '#fff'); apx(e[0]+1, e[1]+1, '#fff'); apx(e[0]+1, e[1]-1, '#fff'); apx(e[0]-1, e[1]+1, '#fff');
+  }
+  apx(o[0], o[1], '#fff');
+}
+function update() {
+  if (me && target) line.setLatLngs([me, target]); else line.setLatLngs([]);
+}
+function frame() {
+  stepHeading();
+  const decl = parseFloat($('decl').value) || 0;
+  const trueH = heading === null ? null : (heading + decl + 360) % 360;
+  const useHead = mode === 'compass' && trueH !== null;
+  let ang, north = null, lines = [], gizmo = null;
+  if (me && target) {
+    const b = bearing(me, target), d = dist(me, target), p = xz(me, target);
+    ang = useHead ? b - trueH : b;
+    north = useHead ? -trueH : 0;
+    $('dist').textContent = fmtD(d);
+    if (setMe || tileWarned) {}
+    else if (!useHead) $('status').textContent = mode === 'map' ? 'Nord in alto: l\'ago indica la direzione sulla mappa.' : compassNote();
+    else if (d < 8) $('status').textContent = 'Sei arrivato.';
+    else if (compassAcc !== null && (compassAcc < 0 || compassAcc > 25)) $('status').textContent = 'Bussola poco precisa: allontanati dal metallo e muovi il telefono disegnando un 8.';
+    else $('status').textContent = '';
+    const ew = p.x > 0 ? 'Ovest' : 'Est', ns = p.z > 0 ? 'Nord' : 'Sud';
+    const ta = parseFloat($('tAlt').value), dy = (yOn && alt !== null && isFinite(ta)) ? ta - alt : null;
+    const X = '<span class="x">' + p.x.toFixed(1) + '</span>', Z = '<span class="z">' + p.z.toFixed(1) + '</span>';
+    if (yOn) {
+      lines.push('<b>XYZ</b>: ' + X + ' / <span class="y">' + (alt === null ? '~' : alt.toFixed(0)) + '</span> / ' + Z);
+      if (dy !== null) lines.push('<b>Dislivello</b>: <span class="y">' + (dy > 0 ? '+' : '') + Math.round(dy) + ' m</span>');
+    } else lines.push('<b>XZ</b>: ' + X + ' / ' + Z);
+    lines.push('<b>Rotta</b>: ' + b.toFixed(0) + '° (' + card(b) + ')');
+    if (trueH !== null) lines.push('<b>Guardi</b>: ' + facing(trueH) + ', ' + trueH.toFixed(0) + '°');
+    if (acc !== null) lines.push('<b>Precisione GPS</b>: ±' + Math.round(acc) + ' m');
+    lines.push('<div class="legs">Per i cateti:\n' + (Math.abs(p.x) >= 1 ? '  <span class="x">' + Math.round(Math.abs(p.x)) + ' m verso ' + ew + '</span>\n' : '') + (Math.abs(p.z) >= 1 ? '  <span class="z">' + Math.round(Math.abs(p.z)) + ' m verso ' + ns + '</span>' : '') + (dy !== null && Math.abs(dy) >= 1 ? '\n  <span class="y">' + Math.round(Math.abs(dy)) + ' m ' + (dy > 0 ? 'in salita' : 'in discesa') + '</span>' : '') + '</div>');
+    if (view === 'axes') { const hz = Math.hypot(p.x, p.z) || 1, vy = dy !== null ? dy : 0, n = Math.hypot(hz, vy);
+      gizmo = [-p.x/hz*(hz/n), vy/n, -p.z/hz*(hz/n)]; }
+  } else {
+    spin = (spin + 9) % 360; ang = spin + Math.sin(spin/20)*40;
+    $('dist').textContent = '—';
+    lines.push(yOn ? '<b>XYZ</b>: ~ / ~ / ~' : '<b>XZ</b>: ~ / ~');
+    lines.push(!target ? '<span class="r">Nessuna destinazione</span>\nTocca la mappa o cerca un luogo.' : '<span class="r">Posizione sconosciuta</span>\nAvvia il GPS o usa «Sono qui…».');
+  }
+  const now = performance.now();
+  if (now - lastTxt > 200) { lastTxt = now; $('f3').innerHTML = lines.join('\n'); }
+  if (view === 'dial') drawDial(ang, north);
+  else drawAxes(useHead ? trueH : 0, gizmo);
+  requestAnimationFrame(frame);
+}
+frame();
+}
+</script>
+</body>
+</html>
