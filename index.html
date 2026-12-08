@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b2b2b">
 <title>Bussola</title>
 <meta name="description" content="Una bussola pixel-art che punta verso il luogo che scegli tu sulla mappa.">
@@ -24,7 +24,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:#2b2b2b;color:var(--ink);font:22px/1.15 VT323,ui-monospace,monospace;overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.app{max-width:720px;margin:0 auto;padding:12px 12px 24px;display:flex;flex-direction:column;gap:12px}
+.app{--t:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--b:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--l:var(--safe-area-inset-left,env(safe-area-inset-left,0px));--r:var(--safe-area-inset-right,env(safe-area-inset-right,0px));max-width:720px;margin:0 auto;padding:calc(12px + var(--t)) calc(12px + var(--r)) calc(24px + var(--b)) calc(12px + var(--l));display:flex;flex-direction:column;gap:12px}
 .panel{background:var(--stone);border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:10px 12px}
 button,input{font:inherit;color:var(--ink)}
 .btn{background:var(--stone2);border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:6px 12px;min-height:44px;cursor:pointer}
@@ -306,7 +306,7 @@ function startGps() {
 function onGpsError(err) {
   if (err.code === 1) {
     say(window.isSecureContext
-      ? 'Posizione non autorizzata (codice 1). Controlla i permessi del browser nelle impostazioni del telefono, poi tocca «Riprova GPS».'
+      ? 'Posizione non autorizzata (codice 1). Controlla i permessi di posizione nelle impostazioni del telefono, poi tocca «Riprova GPS».'
       : 'Il GPS funziona solo da un indirizzo https (codice 1).');
     $('start').textContent = 'Riprova GPS'; $('start').disabled = false;
     return;

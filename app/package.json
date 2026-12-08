@@ -1,0 +1,15 @@
+{
+  "name": "bussola-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contenitore Android della bussola",
+  "dependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/core": "9.1.1",
+    "@maplibre/maplibre-gl-leaflet": "0.1.4",
+    "leaflet": "1.9.4",
+    "maplibre-gl": "5.24.1"
+  }
+}

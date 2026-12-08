@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.bussolapixel.bussola",
+  "appName": "Wherever You Go",
+  "webDir": "www",
+  "backgroundColor": "#2b2b2b",
+  "appendUserAgent": "BussolaPixel/0.1 (+https://bussola-pixel.github.io/bussola/)"
+}
